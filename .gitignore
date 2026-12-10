@@ -1,3 +1,4 @@
+/target/
 .venv/
 __pycache__/
 *.py[cod]
@@ -6,7 +7,6 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
-*.egg-info/
 .render-layout-report/
 .renderlint/
 .DS_Store

@@ -18,30 +18,18 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install Python dependencies
-        run: |
-          uv venv --clear --python 3.12
-          uv pip install -e ".[dev]"
-      - name: Install Playwright Chromium for headless SVG/DOM tests
-        run: |
-          npm install --no-save @yitec/renderlint@0.2.0 playwright
-          npx playwright install chromium
-          echo "CHROME_BIN=$(node -e "const { chromium } = require('playwright'); console.log(chromium.executablePath());")" >> "$GITHUB_ENV"
-      - name: Ruff lint & format check
-        run: |
-          uv run --no-sync ruff check src tests
-          uv run --no-sync ruff format --check src tests
-      - name: Strict type check (mypy)
-        run: uv run --no-sync mypy src tests
-      - name: Unit & browser geometry tests (pytest)
-        run: uv run --no-sync pytest -q
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check (rustfmt)
+        run: cargo fmt --all -- --check
+      - name: Strict lint check (clippy)
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Unit & headless Chrome DOM geometry tests
+        run: cargo test --locked
+      - name: Build stripped release CLI binary
+        run: cargo build --release --locked
       - name: Self-dogfood composite action
         uses: ./
         with:
