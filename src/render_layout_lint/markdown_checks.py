@@ -234,13 +234,16 @@ def _walk_inline_images(
     return findings
 
 
-CURRENCY_TOKEN_RE = re.compile(r"(?:US|CA|AU|NZ|HK|NT|SG)?\$\d[\d,]*(?:\.\d+)?[kKmMbBtT]?(?=$|[\s,.;:)\]/])")
+EXPLICIT_CURRENCY_RE = re.compile(r"(?:US|CA|AU|NZ|HK|NT|SG)\$\d[\d,]*(?:\.\d+)?[kKmMbBtT]?")
+PURE_DOLLAR_PRICE_RE = re.compile(r"^\s*(?:[~≈±<>≤≥]\s*)?\$\d[\d,]*(?:\.\d+)?[kKmMbBtT]?(?:\s*/\s*\w+)?\s*$")
 
 
 def _count_unescaped_dollars(text: str) -> int:
-    # Strip inline code spans and currency amounts (e.g. US$0.81, $19.99) first
+    # Strip inline code spans and explicit currency prefixes (e.g. US$0.81)
     stripped = re.sub(r"`+[^`]*`+", "", text)
-    stripped = CURRENCY_TOKEN_RE.sub("", stripped)
+    stripped = EXPLICIT_CURRENCY_RE.sub("", stripped)
+    if PURE_DOLLAR_PRICE_RE.match(stripped):
+        return 0
     count = 0
     i = 0
     while i < len(stripped):
