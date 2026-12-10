@@ -1,5 +1,5 @@
 name: "Render & Layout Lint"
-description: "Detect Markdown, SVG diagram, HTML page, and raster figure rendering/layout defects in CI."
+description: "Fast single-binary CLI & GitHub Action to detect Markdown, SVG, HTML, and raster figure rendering/layout breakage."
 author: "Tatsuki Okada"
 
 inputs:
@@ -7,8 +7,16 @@ inputs:
     description: "Target repository or subdirectory path to audit."
     required: false
     default: "."
+  version:
+    description: "Release tag of render-layout-lint CLI binary to download."
+    required: false
+    default: "v0.2.0"
+  no-browser:
+    description: "Skip headless Chrome DOM geometry checks (run static Markdown/SVG-XML/raster checks only)."
+    required: false
+    default: "false"
   use-renderlint:
-    description: "Run @yitec/renderlint rendered DOM geometry pass on GFM Markdown and HTML pages."
+    description: "Audit rendered GFM Markdown previews and static HTML pages in headless Chrome (legacy alias)."
     required: false
     default: "true"
   strict-contrast:
@@ -20,82 +28,78 @@ inputs:
     required: false
     default: "false"
   upload-report-on-failure:
-    description: "Upload annotated screenshots and JSON/Markdown reports as an Actions artifact when defects are found."
+    description: "Upload JSON and Markdown layout reports as an Actions artifact when defects are found."
     required: false
     default: "true"
   artifact-name:
-    description: "Artifact name for failure reports and annotated screenshots."
+    description: "Artifact name for failure reports."
     required: false
     default: "render-layout-report"
 
 runs:
   using: "composite"
   steps:
-    - name: Set up uv
-      uses: astral-sh/setup-uv@v5
-      with:
-        enable-cache: false
-
-    - name: Set up Node.js 22
-      uses: actions/setup-node@v4
-      with:
-        node-version: "22"
-
-    - name: Cache Playwright Chromium & renderlint
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.cache/ms-playwright
-          ~/.cache/render-layout-lint-node
-        key: render-layout-lint-${{ runner.os }}-rl0.2.0-v1
-
-    - name: Install render-layout-lint & headless Chromium
+    - name: Install render-layout-lint CLI
       shell: bash
       env:
         ACTION_DIR: ${{ github.action_path }}
-        USE_RENDERLINT: ${{ inputs.use-renderlint }}
+        RLL_VERSION: ${{ inputs.version }}
+        NO_BROWSER: ${{ inputs.no-browser }}
       run: |
         set -euo pipefail
-        uv venv --clear "$RUNNER_TEMP/rll-venv" --python 3.12
-        uv pip install --python "$RUNNER_TEMP/rll-venv/bin/python" "$ACTION_DIR"
+        BIN_DIR="$RUNNER_TEMP/rll-bin"
+        mkdir -p "$BIN_DIR"
 
-        NODE_PREFIX="$HOME/.cache/render-layout-lint-node"
-        mkdir -p "$NODE_PREFIX"
-        if [ ! -x "$NODE_PREFIX/node_modules/.bin/renderlint" ]; then
-          npm install --prefix "$NODE_PREFIX" --no-audit --no-fund @yitec/renderlint@0.2.0 playwright
+        if [ -x "$ACTION_DIR/target/release/render-layout-lint" ]; then
+          cp "$ACTION_DIR/target/release/render-layout-lint" "$BIN_DIR/render-layout-lint"
+        elif ! RLL_VERSION="$RLL_VERSION" RLL_INSTALL_DIR="$BIN_DIR" bash "$ACTION_DIR/install.sh"; then
+          echo "Prebuilt binary unavailable for ${RLL_VERSION}; building CLI from source..." >&2
+          cargo build --release --locked --manifest-path "$ACTION_DIR/Cargo.toml"
+          cp "$ACTION_DIR/target/release/render-layout-lint" "$BIN_DIR/render-layout-lint"
         fi
-        "$NODE_PREFIX/node_modules/.bin/playwright" install chromium
-        PW_CHROME=$(NODE_PATH="$NODE_PREFIX/node_modules" node -e "const { chromium } = require('playwright'); console.log(chromium.executablePath());")
-        echo "CHROME_BIN=$PW_CHROME" >> "$GITHUB_ENV"
-        echo "$NODE_PREFIX/node_modules/.bin" >> "$GITHUB_PATH"
-        echo "$RUNNER_TEMP/rll-venv/bin" >> "$GITHUB_PATH"
+        echo "$BIN_DIR" >> "$GITHUB_PATH"
 
-    - name: Run Render & Layout Audit
+        if [ "$NO_BROWSER" != "true" ]; then
+          if ! command -v google-chrome >/dev/null 2>&1 \
+            && ! command -v google-chrome-stable >/dev/null 2>&1 \
+            && ! command -v chromium >/dev/null 2>&1 \
+            && ! command -v chromium-browser >/dev/null 2>&1 \
+            && [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+            if command -v apt-get >/dev/null 2>&1; then
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq --no-install-recommends chromium || sudo apt-get install -y -qq --no-install-recommends chromium-browser
+            fi
+          fi
+        fi
+
+    - name: Run render-layout-lint CLI
       shell: bash
       env:
         TARGET_PATH: ${{ inputs.path }}
+        NO_BROWSER: ${{ inputs.no-browser }}
         USE_RENDERLINT: ${{ inputs.use-renderlint }}
         STRICT_CONTRAST: ${{ inputs.strict-contrast }}
         FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
       run: |
         set -euo pipefail
-        EXTRA_ARGS=()
+        CLI_ARGS=(--format github --report-dir "$RUNNER_TEMP/render-layout-report")
+        if [ "$NO_BROWSER" = "true" ]; then
+          CLI_ARGS+=(--no-browser)
+        else
+          CLI_ARGS+=(--require-browser)
+        fi
         if [ "$USE_RENDERLINT" != "true" ]; then
-          EXTRA_ARGS+=(--no-renderlint)
+          CLI_ARGS+=(--no-html-pages)
         fi
         if [ "$STRICT_CONTRAST" = "true" ]; then
-          EXTRA_ARGS+=(--strict-contrast)
+          CLI_ARGS+=(--strict-contrast)
         fi
         if [ "$FAIL_ON_WARN" = "true" ]; then
-          EXTRA_ARGS+=(--fail-on-warn)
+          CLI_ARGS+=(--fail-on-warn)
         fi
-        render-layout-lint "$TARGET_PATH" \
-          --format github \
-          --require-browser \
-          --report-dir "$RUNNER_TEMP/render-layout-report" \
-          "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"
+        render-layout-lint "$TARGET_PATH" "${CLI_ARGS[@]}"
 
-    - name: Upload annotated screenshots & layout report on failure
+    - name: Upload layout report on failure
       if: failure() && inputs.upload-report-on-failure == 'true'
       uses: actions/upload-artifact@v4
       with:
