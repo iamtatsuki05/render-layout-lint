@@ -49,12 +49,11 @@ fn is_frame_blank(img: &RgbaImage) -> bool {
     if w < 32 || h < 32 {
         return false;
     }
-    let raw = img.as_raw();
-    if raw.len() < 4 {
+    let (pixels, _) = img.as_raw().as_chunks::<4>();
+    let Some(first) = pixels.first() else {
         return false;
-    }
-    let first = &raw[0..4];
-    raw.chunks_exact(4).all(|px| px == first)
+    };
+    pixels.iter().all(|px| px == first)
 }
 
 #[inline]
