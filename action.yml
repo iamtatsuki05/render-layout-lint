@@ -57,7 +57,7 @@ runs:
         USE_RENDERLINT: ${{ inputs.use-renderlint }}
       run: |
         set -euo pipefail
-        uv venv "$RUNNER_TEMP/rll-venv" --python 3.12
+        uv venv --clear "$RUNNER_TEMP/rll-venv" --python 3.12
         uv pip install --python "$RUNNER_TEMP/rll-venv/bin/python" "$ACTION_DIR"
 
         NODE_PREFIX="$HOME/.cache/render-layout-lint-node"

@@ -43,10 +43,10 @@ def test_clean_repository_passes_with_zero_errors(tmp_path: Path) -> None:
 
 ![Benchmark Plot](docs/assets/demo_plot.png)
 
-| Method | Metric ($\\|\\Delta W\\|_F$) | Speedup |
+| Method | Metric ($\\|\\Delta W\\|_F$) | Cost |
 | :--- | :---: | ---: |
-| Baseline | $1.00$ | $1.0\\times$ |
-| Ours | $0.42$ | $3.6\\times$ |
+| Baseline | $1.00$ | US$0.81 |
+| Ours | $0.42$ | $0.12 |
 
 ```text
 research/

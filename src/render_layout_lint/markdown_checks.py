@@ -234,9 +234,13 @@ def _walk_inline_images(
     return findings
 
 
+CURRENCY_TOKEN_RE = re.compile(r"(?:US|CA|AU|NZ|HK|NT|SG)?\$\d[\d,]*(?:\.\d+)?[kKmMbBtT]?(?=$|[\s,.;:)\]/])")
+
+
 def _count_unescaped_dollars(text: str) -> int:
-    # Strip inline code spans first
+    # Strip inline code spans and currency amounts (e.g. US$0.81, $19.99) first
     stripped = re.sub(r"`+[^`]*`+", "", text)
+    stripped = CURRENCY_TOKEN_RE.sub("", stripped)
     count = 0
     i = 0
     while i < len(stripped):
@@ -247,7 +251,6 @@ def _count_unescaped_dollars(text: str) -> int:
             if i + 1 < len(stripped) and stripped[i + 1] == "$":
                 i += 2
                 continue
-            # Currency heuristic: `$10` followed by space/punctuation without closing `$` handled at row level
             count += 1
         i += 1
     return count
